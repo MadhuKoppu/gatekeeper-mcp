@@ -12,8 +12,11 @@ Built on Spring Boot 4.2 and Spring AI 2.1, speaking the stateless MCP 2026-07-2
 Oracle's Always Free tier for $0, and the whole demo and test suite run offline with no cloud account
 and no model.
 
-> 📸 **Screenshot / GIF placeholder:** the approval page next to a Claude Code session
-> (save as `docs/images/approvals.png` and replace this note with `![Approval page](docs/images/approvals.png)`).
+![The approval page: two requests from Claude Code waiting for a human, with the model's probabilities and the exact plan diff](docs/images/approvals.png)
+
+*The approval page in mock mode. Claude Code asked to open SSH to the internet (risk 0.93) and to stop a VM
+(risk 0.55, but confidence only 0.10, so a human decides). The approver sees the structured diff of the
+exact plan that will run, not the agent's description of it.*
 
 ---
 
@@ -253,12 +256,35 @@ docs/                     architecture and ADRs
 
 ## What I learned
 
-**Biggest lesson:** [to fill in]
+**Biggest lesson: the guarantees come from structure, not from the model.** The decision model is the
+least trusted part of the system. It only decides *how often a human gets asked*. Every hard guarantee
+lives somewhere a prompt can't reach: "runs exactly once" is a compare-and-set update plus a UNIQUE key in
+Postgres, "the agent can't approve" is a second credential it never receives, and "data can't be deleted"
+is an IAM policy that withholds the permission. If the model is wrong, down or manipulated, the worst case
+is an extra approval, not a deleted disk.
 
-**What surprised me:** [to fill in]
+**What surprised me: the safe-sounding instincts were the unsafe ones.** My first answer for "when should a
+human approve?" was *always*, and my first answer for "the server crashed mid-apply, now what?" was *run it
+again*. Both are wrong. Approving everything trains people to click Approve without reading. Re-running
+after a crash is a double-execution bug, because you don't know how far the first run got; the fix is to
+check the real state of the world and otherwise stop. The screenshot above shows the other surprise: a
+risk score of 0.55 sounds like a judgment, but with a confidence of 0.10 it's a coin flip, so it goes to a
+human whatever the number says.
 
-**What I'd do differently:** [to fill in]
+**What I'd do differently: measure the model before picking thresholds.** I chose 0.40 risk and 0.70
+confidence by reasoning about failure costs, not from data. Building the system exposed an interaction:
+with a 0.70 confidence floor, a yes/no probability must be below 0.15 or above 0.85 to count, so any risk
+score between those already goes to a human for low confidence. With the current numbers, the 0.40 risk
+threshold never changes an outcome; it only changes the reason shown. Two dials looked like more control
+and turned out to be one. Next time I'd collect a labelled set of real Terraform
+plans first, run the 600M and 2B decision models over it, and set both dials from the
+approval-versus-override rates.
 
-**Architecture trade-off:** [to fill in]
+**Architecture trade-off: irreversibility protection over automation.** The VM's IAM policy withholds
+`INSTANCE_DELETE` and every volume delete, even though rule R1 already blocks those plans. That
+belt-and-braces choice has a real cost: the agent can never scale the workload down, a human has to do it
+in the OCI console, and teardown has to run from my laptop with my own credentials because the server
+isn't allowed to clean up after itself. I accepted that, because the two kinds of mistake aren't
+symmetric: an unnecessary manual step costs minutes, and a deleted boot volume can't be undone.
 
 See [LEARNINGS.md](LEARNINGS.md) for concepts, terms and the bugs I hit along the way.
