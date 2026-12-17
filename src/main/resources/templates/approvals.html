@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>gatekeeper · approvals</title>
+    <style>
+        :root { --fg:#1c1f23; --muted:#5f6670; --line:#dde1e6; --bg:#f7f8fa; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; }
+        * { box-sizing: border-box; }
+        body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); margin: 0; }
+        header { display:flex; justify-content:space-between; align-items:center; padding: 14px 28px; background:#fff; border-bottom:1px solid var(--line); }
+        header h1 { font-size: 18px; margin: 0; }
+        main { max-width: 1100px; margin: 0 auto; padding: 24px 28px 64px; }
+        h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 32px 0 12px; }
+        .card { background:#fff; border:1px solid var(--line); border-radius: 8px; padding: 16px 18px; margin-bottom: 14px; }
+        .row { display:flex; gap: 16px; flex-wrap: wrap; align-items: baseline; }
+        .tool { font-weight: 600; font-family: ui-monospace, Consolas, monospace; }
+        .muted { color: var(--muted); font-size: 13px; }
+        .reason { color: var(--warn); font-weight: 600; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+        code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; word-break: break-all; }
+        .act-delete { color: var(--bad); font-weight: 600; }
+        .act-create { color: var(--ok); font-weight: 600; }
+        .act-update { color: var(--warn); font-weight: 600; }
+        .probs { display:flex; gap: 18px; font-size: 13px; margin: 8px 0; }
+        form.inline { display:inline; }
+        button { font: inherit; padding: 6px 16px; border-radius: 6px; border: 1px solid var(--line); background:#fff; cursor:pointer; }
+        button.approve { background: var(--ok); color:#fff; border-color: var(--ok); }
+        button.reject { color: var(--bad); border-color: var(--bad); }
+        .flash { background:#fff8e1; border:1px solid #f0d58c; padding: 10px 14px; border-radius: 6px; }
+        .st { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+        .st-SUCCEEDED { color: var(--ok); } .st-FAILED, .st-REJECTED, .st-INTERRUPTED, .st-DENIED { color: var(--bad); }
+        .st-PENDING_APPROVAL, .st-EXECUTING, .st-APPROVED { color: var(--warn); }
+    </style>
+</head>
+<body>
+<header>
+    <h1>gatekeeper · approvals</h1>
+    <div class="muted">signed in as <strong th:text="${user}">approver</strong>
+        <form class="inline" th:action="@{/logout}" method="post"><button type="submit">Sign out</button></form>
+    </div>
+</header>
+<main>
+    <p class="flash" th:if="${message}" th:text="${message}">message</p>
+
+    <h2>Pending approval</h2>
+    <p class="muted" th:if="${#lists.isEmpty(pending)}">Nothing is waiting for you.</p>
+
+    <div class="card" th:each="row : ${pending}" th:with="a=${row.approval}">
+        <div class="row">
+            <span class="tool" th:text="${a.request.tool.mcpName}">apply_plan</span>
+            <span class="muted">requested by <span th:text="${a.request.actor}">agent</span></span>
+            <span class="muted" th:text="${#temporals.format(a.createdAt, 'yyyy-MM-dd HH:mm:ss')} + ' UTC'">time</span>
+            <span class="reason" th:text="${a.reason}">reason</span>
+        </div>
+        <div class="probs" th:if="${a.risk != null and !a.risk.isFailure()}">
+            <span>risk <strong th:text="${#numbers.formatDecimal(a.risk.risk, 1, 2)}">0.62</strong></span>
+            <span>costs money <strong th:text="${#numbers.formatDecimal(a.risk.pCostsMoney, 1, 2)}">0.10</strong></span>
+            <span>destroys data <strong th:text="${#numbers.formatDecimal(a.risk.pDestroysData, 1, 2)}">0.05</strong></span>
+            <span>confidence <strong th:text="${#numbers.formatDecimal(a.risk.confidence, 1, 2)}">0.81</strong></span>
+        </div>
+        <div class="probs" th:if="${a.risk != null and a.risk.isFailure()}">
+            <span class="reason">Decision model unavailable: <span th:text="${a.risk.failure}">timeout</span>. Review manually.</span>
+        </div>
+
+        <div th:if="${a.request.instanceId != null}" class="muted">instance <code th:text="${a.request.instanceId}">ocid</code></div>
+
+        <div th:if="${row.plan != null}">
+            <div class="muted">plan <code th:text="${a.request.planHash}">hash</code> · <span th:text="${row.plan.headline()}">1 to change</span></div>
+            <table>
+                <thead><tr><th>action</th><th>resource</th><th>before</th><th>after</th></tr></thead>
+                <tbody>
+                <tr th:each="c : ${row.plan.effectiveChanges()}">
+                    <td><span th:each="act : ${c.actions}" th:class="'act-' + ${act}" th:text="${act} + ' '">update</span></td>
+                    <td><code th:text="${c.address}">address</code></td>
+                    <td><code th:text="${c.before}">{}</code></td>
+                    <td><code th:text="${c.after}">{}</code></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <p>
+            <form class="inline" th:action="@{/approvals/{id}/approve(id=${a.id})}" method="post">
+                <button class="approve" type="submit">Approve</button>
+            </form>
+            <form class="inline" th:action="@{/approvals/{id}/reject(id=${a.id})}" method="post">
+                <button class="reject" type="submit">Reject</button>
+            </form>
+        </p>
+    </div>
+
+    <h2>Kill switches</h2>
+    <div class="card">
+        <table>
+            <tr th:each="s : ${switches}">
+                <td class="tool" th:text="${s.key.mcpName}">tool</td>
+                <td th:text="${s.key.isWrite()} ? 'write' : 'read'">write</td>
+                <td th:text="${s.value} ? 'enabled' : 'DISABLED'" th:class="${s.value} ? '' : 'reason'">enabled</td>
+                <td>
+                    <form class="inline" th:action="@{/approvals/switches/{t}(t=${s.key.mcpName})}" method="post">
+                        <input type="hidden" name="enabled" th:value="${!s.value}">
+                        <button type="submit" th:text="${s.value} ? 'Disable' : 'Enable'">Disable</button>
+                    </form>
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <h2>Recent</h2>
+    <div class="card">
+        <table>
+            <thead><tr><th>created</th><th>tool</th><th>status</th><th>reason</th><th>decided by</th><th>outcome</th></tr></thead>
+            <tbody>
+            <tr th:each="a : ${recent}">
+                <td class="muted" th:text="${#temporals.format(a.createdAt, 'MM-dd HH:mm:ss')}">time</td>
+                <td class="tool" th:text="${a.request.tool.mcpName}">tool</td>
+                <td><span th:class="'st st-' + ${a.status}" th:text="${a.status}">status</span></td>
+                <td th:text="${a.reason}">reason</td>
+                <td th:text="${a.decidedBy}">who</td>
+                <td><code th:text="${a.outcome}">outcome</code></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+</main>
+</body>
+</html>

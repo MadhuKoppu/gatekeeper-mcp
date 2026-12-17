@@ -1,0 +1,22 @@
+# MODE=real: talks to OCI and runs Terraform. Every secret comes from the environment; there are no defaults,
+# so a missing value fails startup instead of silently running unprotected.
+gatekeeper:
+  adapters:
+    risk: ${RISK_PROVIDER:decision-model}
+  mcp:
+    api-keys:
+      claude-code: ${MCP_API_KEY_SHA256}
+  approver:
+    password-hash: ${APPROVER_PASSWORD_HASH}
+
+spring:
+  ai:
+    mcp:
+      server:
+        modern:
+          request-state-secret: ${MCP_REQUEST_STATE_SECRET}
+    ollama:
+      init:
+        pull-model-strategy: when_missing
+        decision:
+          include: true

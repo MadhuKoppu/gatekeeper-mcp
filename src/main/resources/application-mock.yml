@@ -1,0 +1,25 @@
+# MODE=mock: no OCI account, no Terraform, no model. Only Postgres is needed.
+# Dev-only credentials below. They are public on purpose; never use them outside your laptop.
+#   MCP API key:        dev-agent-key
+#   approver password:  dev-approver
+gatekeeper:
+  mcp:
+    api-keys:
+      claude-code: ${MCP_API_KEY_SHA256:768d431c7599a91b58ae5747e08e9aa96dcb4eef45e029c87e3e060e521dcead}
+  approver:
+    password-hash: ${APPROVER_PASSWORD_HASH:{bcrypt}$2a$10$Wpu3Bi.owoBdEdGlULrcoetY8MmX5KuceE4KGZpnV9f33E8z7WirS}
+
+spring:
+  ai:
+    mcp:
+      server:
+        modern:
+          request-state-secret: ${MCP_REQUEST_STATE_SECRET:dev-only-request-state-secret-0123456789}
+  datasource:
+    username: ${DB_USER:gatekeeper}
+    password: ${DB_PASSWORD:gatekeeper}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:}

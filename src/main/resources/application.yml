@@ -1,0 +1,89 @@
+spring:
+  application:
+    name: gatekeeper-mcp
+  profiles:
+    active: ${MODE:mock}
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/gatekeeper}
+    username: ${DB_USER:gatekeeper_app}
+    password: ${DB_PASSWORD:}
+  flyway:
+    # Migrations run as the schema owner; the app runs as a role without UPDATE/DELETE on audit_log.
+    user: ${DB_OWNER_USER:${DB_USER:gatekeeper_app}}
+    password: ${DB_OWNER_PASSWORD:${DB_PASSWORD:}}
+  ai:
+    mcp:
+      server:
+        name: gatekeeper-mcp
+        version: 0.1.0
+        protocol: MODERN
+        modern:
+          mcp-endpoint: /mcp
+          request-state-secret: ${MCP_REQUEST_STATE_SECRET:}
+    model:
+      chat: none
+      embedding: none
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      decision:
+        model: ${DECISION_MODEL:d1-omni:600m}
+
+gatekeeper:
+  mode: ${MODE:mock}
+  adapters:
+    risk: ${RISK_PROVIDER:mock}
+  gate:
+    risk-threshold: 0.40
+    confidence-floor: 0.70
+    yes-threshold: 0.50
+    approval-ttl: 24h
+  policy:
+    free-tier-ocpus: ${FREE_TIER_OCPUS:2}
+    free-tier-memory-gb: ${FREE_TIER_MEMORY_GB:12}
+    allow-exceed-free-tier: false
+  execution:
+    poll-interval: 2s
+    auto-grace: 60s
+    power-lease: 2m
+    apply-lease: 30m
+    reconcile-on-startup: true
+  mcp:
+    api-keys:
+      claude-code: ${MCP_API_KEY_SHA256:}
+  approver:
+    username: ${APPROVER_USERNAME:approver}
+    password-hash: ${APPROVER_PASSWORD_HASH:}
+  risk:
+    timeout: 3s
+    retries: 1
+  oci:
+    auth: ${OCI_AUTH:instance_principal}
+    region: ${OCI_REGION:}
+    compartment-id: ${OCI_COMPARTMENT_ID:}
+    config-profile: ${OCI_CONFIG_PROFILE:DEFAULT}
+  terraform:
+    binary: ${TERRAFORM_BIN:terraform}
+    working-dir: ${TERRAFORM_WORKDIR:/opt/gatekeeper/workload}
+    plan-timeout: 5m
+    apply-timeout: 20m
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never
+      status:
+        order: DOWN,OUT_OF_SERVICE,DEGRADED,UNKNOWN,UP
+        http-mapping:
+          DEGRADED: 200
+
+logging:
+  structured:
+    format:
+      console: ecs
