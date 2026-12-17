@@ -75,7 +75,7 @@ flowchart TB
         caddy[Caddy<br/>TLS, reverse proxy]
         app[gatekeeper app<br/>Spring Boot 4.2 + Spring AI 2.1<br/>MCP server + /approvals UI]
         ollama[Ollama<br/>d1-omni:600m decision model]
-        pg[(Postgres 17<br/>plans, approvals,<br/>executions, audit)]
+        pg[(Postgres 18<br/>plans, approvals,<br/>executions, audit)]
         tf[Terraform CLI<br/>inside app image]
     end
 
@@ -94,6 +94,22 @@ flowchart TB
 Only Caddy is published to the internet (443). Postgres and Ollama sit on the internal
 compose network with no published ports. The app talks to OCI as the VM's instance principal,
 so there is no API key file on disk.
+
+### Two compartments: the agent cannot reach its own supervisor
+
+OCI's Always Free A1 allowance is 4 OCPU / 24 GB in total. The gatekeeper VM takes 2 OCPU / 12 GB
+in the `gatekeeper-host` compartment. The agent manages only `gatekeeper-workload`, whose budget is
+the configurable 2 OCPU / 12 GB that rule R3 enforces. IAM grants write access in the workload
+compartment only, so no tool call (and no compromise of the app) can stop or modify the gatekeeper's
+own VM. `free_tier_usage` and R3 count the workload compartment; A1 instances you run elsewhere in
+the tenancy are outside its view.
+
+### What the agent can actually change
+
+`terraform_plan` does not accept arbitrary Terraform. It plans a fixed module (`infra/workload`) and
+the agent may set only five validated variables: `instance_count` (0-4), `ocpus`, `memory_in_gbs`,
+`display_name`, `ssh_source_cidr`. Values are validated in `PlanVariables` and passed to the CLI as a
+list of arguments (no shell). This keeps the blast radius small and agent text out of the command line.
 
 ### Hexagonal layout inside the app
 
@@ -331,7 +347,7 @@ redeploy or a second instance always finds the exact approved plan.
 
 | Door | Path | Who | Credential | Can |
 |---|---|---|---|---|
-| MCP | `/mcp` | Claude Code | `X-API-Key` (compared in constant time; stored hashed) | Call tools |
+| MCP | `/mcp` | Claude Code | `X-API-Key` header; only its SHA-256 is configured, compared in constant time | Call tools |
 | Approvals | `/approvals/**` | Human | Form login, separate user, BCrypt hash, CSRF tokens, session cookie `Secure; HttpOnly; SameSite=Strict` | Approve, reject, toggle kill switches |
 | Ops | `/actuator/health` | Anyone | none | Health only; other actuator endpoints off or approver-only |
 
@@ -348,19 +364,25 @@ compartment and withholds destructive permissions with IAM conditions, as defenc
 behind rules `R1`/`R2`:
 
 ```
-Allow dynamic-group gatekeeper-dg to inspect instances in compartment <sandbox>
-Allow dynamic-group gatekeeper-dg to read instance-family in compartment <sandbox>
-Allow dynamic-group gatekeeper-dg to use instances in compartment <sandbox>      # power actions
-Allow dynamic-group gatekeeper-dg to manage instance-family in compartment <sandbox>
-      where request.permission != 'INSTANCE_DELETE'
-Allow dynamic-group gatekeeper-dg to manage volume-family in compartment <sandbox>
-      where all { request.permission != 'VOLUME_DELETE', request.permission != 'BOOT_VOLUME_DELETE' }
-Allow dynamic-group gatekeeper-dg to manage virtual-network-family in compartment <sandbox>
-Allow dynamic-group gatekeeper-dg to read limits in tenancy  # free-tier usage
+Allow dynamic-group gatekeeper-dg to read instance-family in compartment id <workload>
+Allow dynamic-group gatekeeper-dg to use instances in compartment id <workload>        # power actions
+Allow dynamic-group gatekeeper-dg to manage instance-family in compartment id <workload>
+      where all {request.permission != 'INSTANCE_DELETE', request.permission != 'BOOT_VOLUME_DELETE'}
+Allow dynamic-group gatekeeper-dg to manage volume-family in compartment id <workload>
+      where all {request.permission != 'VOLUME_DELETE', request.permission != 'BOOT_VOLUME_DELETE',
+                 request.permission != 'VOLUME_BACKUP_DELETE', request.permission != 'BOOT_VOLUME_BACKUP_DELETE'}
+Allow dynamic-group gatekeeper-dg to manage virtual-network-family in compartment id <workload>
 ```
 
-(Exact verbs and permission names are verified against OCI docs in step 3 and kept in
-`infra/oci/iam.tf`.)
+The source of truth is `infra/oci/iam.tf`. Oracle's reference does not state plainly whether boot
+volumes sit in `volume-family` or are a separate `boot-volumes` type, so the boot-volume delete
+exclusion is on every statement that could grant it, and `boot-volumes` is never granted on its own.
+After deploying, confirm it: from the VM, try `oci bv boot-volume delete` on a test boot volume
+with `--auth instance_principal` and expect a NotAuthorized/404 error.
+
+Consequence: with `INSTANCE_DELETE` withheld, scaling the workload down is a human action in the
+OCI console. That is intentional, and teardown runs from the developer's machine with their own
+credentials (`scripts/teardown.sh`).
 
 ### Prompt injection
 
