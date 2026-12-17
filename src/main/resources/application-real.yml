@@ -20,3 +20,8 @@ spring:
         pull-model-strategy: when_missing
         decision:
           include: true
+
+logging:
+  structured:
+    format:
+      console: ecs

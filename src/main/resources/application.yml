@@ -83,7 +83,3 @@ management:
         http-mapping:
           DEGRADED: 200
 
-logging:
-  structured:
-    format:
-      console: ecs

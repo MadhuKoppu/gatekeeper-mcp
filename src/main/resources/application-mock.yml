@@ -19,7 +19,3 @@ spring:
     username: ${DB_USER:gatekeeper}
     password: ${DB_PASSWORD:gatekeeper}
 
-logging:
-  structured:
-    format:
-      console: ${LOG_FORMAT:}
