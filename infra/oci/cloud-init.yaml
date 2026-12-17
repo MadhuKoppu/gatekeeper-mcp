@@ -1,0 +1,21 @@
+#cloud-config
+# Installs Docker from Docker's apt repository and opens 443 in the host firewall.
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+  - git
+runcmd:
+  # Oracle's Ubuntu images ship iptables rules that REJECT everything except SSH. The OCI security list
+  # alone is not enough; the host firewall must allow 443 too.
+  - iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+  - netfilter-persistent save
+  - install -m 0755 -d /etc/apt/keyrings
+  - curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+  - chmod a+r /etc/apt/keyrings/docker.asc
+  - sh -c 'echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" > /etc/apt/sources.list.d/docker.list'
+  - apt-get update
+  - apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  - usermod -aG docker ubuntu
+  - systemctl enable --now docker
+  - mkdir -p /opt/gatekeeper && chown ubuntu:ubuntu /opt/gatekeeper
