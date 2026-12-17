@@ -1,6 +1,7 @@
 package dev.madhukoppu.gatekeeper.adapters.mcp;
 
 import dev.madhukoppu.gatekeeper.adapters.mcp.McpViews.ApprovalView;
+import dev.madhukoppu.gatekeeper.adapters.mcp.McpViews.InstanceView;
 import dev.madhukoppu.gatekeeper.adapters.mcp.McpViews.PlanView;
 import dev.madhukoppu.gatekeeper.adapters.mcp.McpViews.UsageView;
 import dev.madhukoppu.gatekeeper.application.GateOutcome;
@@ -9,7 +10,6 @@ import dev.madhukoppu.gatekeeper.application.ReadService;
 import dev.madhukoppu.gatekeeper.application.port.PlanVariables;
 import dev.madhukoppu.gatekeeper.domain.Tool;
 import dev.madhukoppu.gatekeeper.domain.approval.WriteRequest;
-import dev.madhukoppu.gatekeeper.domain.cloud.Instance;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -35,8 +35,8 @@ public class GatekeeperTools {
 
     @McpTool(name = "list_instances", description = "List compute instances in the managed OCI compartment.",
             annotations = @McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true))
-    public List<Instance> listInstances(McpModernRequestContext ctx) {
-        return reads.listInstances(ActorContext.actor(ctx));
+    public List<InstanceView> listInstances(McpModernRequestContext ctx) {
+        return reads.listInstances(ActorContext.actor(ctx)).stream().map(InstanceView::of).toList();
     }
 
     @McpTool(name = "free_tier_usage", description = "Ampere A1 OCPU and memory in use versus the Always Free limits.",

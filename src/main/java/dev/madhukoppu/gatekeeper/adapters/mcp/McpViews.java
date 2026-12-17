@@ -2,6 +2,7 @@ package dev.madhukoppu.gatekeeper.adapters.mcp;
 
 import dev.madhukoppu.gatekeeper.domain.approval.Approval;
 import dev.madhukoppu.gatekeeper.domain.cloud.FreeTierUsage;
+import dev.madhukoppu.gatekeeper.domain.cloud.Instance;
 import dev.madhukoppu.gatekeeper.domain.plan.ResourceChange;
 import dev.madhukoppu.gatekeeper.domain.plan.StoredPlan;
 import java.util.List;
@@ -10,6 +11,12 @@ import java.util.List;
 final class McpViews {
 
     private McpViews() {
+    }
+
+    record InstanceView(String id, String displayName, String shape, double ocpus, double memoryGb, String lifecycleState) {
+        static InstanceView of(Instance i) {
+            return new InstanceView(i.id(), i.displayName(), i.shape(), i.ocpus(), i.memoryGb(), i.lifecycleState());
+        }
     }
 
     record UsageView(double usedOcpus, double limitOcpus, double usedMemoryGb, double limitMemoryGb,
