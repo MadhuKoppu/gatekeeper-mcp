@@ -1,0 +1,18 @@
+# SITE_ADDRESS: "localhost" (Caddy's local CA) or a DNS name for a free Let's Encrypt certificate.
+# No domain? <public-ip>.sslip.io resolves to your IP and works with Let's Encrypt.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		-Server
+	}
+
+	# Metrics stay on the internal network.
+	@internal path /actuator/prometheus /actuator/info
+	respond @internal 404
+
+	reverse_proxy app:8080
+}

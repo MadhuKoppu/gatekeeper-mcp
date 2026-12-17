@@ -1,0 +1,7 @@
+target/
+.git/
+.env
+*.tfvars
+**/.terraform/
+**/*.tfstate*
+docs/

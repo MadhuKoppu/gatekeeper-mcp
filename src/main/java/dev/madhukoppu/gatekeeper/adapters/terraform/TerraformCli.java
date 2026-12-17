@@ -38,6 +38,7 @@ public class TerraformCli implements PlannerPort {
     private final TerraformPlanParser parser;
     /** One Terraform process at a time in this JVM; the state lock protects across processes. */
     private final ReentrantLock lock = new ReentrantLock();
+    private volatile boolean initialized;
 
     public TerraformCli(@Value("${gatekeeper.terraform.binary}") String binary,
                         @Value("${gatekeeper.terraform.working-dir}") String workdir,
@@ -105,14 +106,16 @@ public class TerraformCli implements PlannerPort {
         }
     }
 
+    /** Once per process: providers may be cached, but the backend (state location) must be initialised. */
     private void ensureInit() throws IOException {
-        if (Files.isDirectory(workdir.resolve(".terraform"))) {
+        if (initialized) {
             return;
         }
         Result r = run(List.of(binary, "init", "-input=false", "-lock-timeout=60s", "-no-color"), planTimeout);
         if (r.exit != 0) {
             throw new IllegalStateException("terraform init failed: " + tail(r.output));
         }
+        initialized = true;
     }
 
     static String classify(String output) {

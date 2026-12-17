@@ -1,0 +1,75 @@
+# One VM, four containers. Only Caddy publishes ports.
+#   Local mock demo:  ./scripts/gen-secrets.sh && docker compose up -d
+#   On OCI (real):    MODE=real in .env, then ./scripts/deploy.sh
+name: gatekeeper
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      app: { condition: service_healthy }
+
+  app:
+    image: ${APP_IMAGE:-ghcr.io/madhukoppu/gatekeeper-mcp:latest}
+    build: .
+    restart: unless-stopped
+    environment:
+      MODE: ${MODE:-mock}
+      RISK_PROVIDER: ${RISK_PROVIDER:-}
+      DB_URL: jdbc:postgresql://postgres:5432/gatekeeper
+      DB_USER: gatekeeper_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?run scripts/gen-secrets.sh}
+      DB_OWNER_USER: gatekeeper_owner
+      DB_OWNER_PASSWORD: ${OWNER_DB_PASSWORD:?run scripts/gen-secrets.sh}
+      MCP_API_KEY_SHA256: ${MCP_API_KEY_SHA256:?run scripts/gen-secrets.sh}
+      APPROVER_USERNAME: ${APPROVER_USERNAME:-approver}
+      APPROVER_PASSWORD_HASH: ${APPROVER_PASSWORD_HASH:?run scripts/gen-secrets.sh}
+      MCP_REQUEST_STATE_SECRET: ${MCP_REQUEST_STATE_SECRET:?run scripts/gen-secrets.sh}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OCI_AUTH: instance_principal
+      OCI_REGION: ${OCI_REGION:-}
+      OCI_COMPARTMENT_ID: ${WORKLOAD_COMPARTMENT_ID:-}
+      TF_VAR_region: ${OCI_REGION:-}
+      TF_VAR_compartment_id: ${WORKLOAD_COMPARTMENT_ID:-}
+      TF_VAR_ssh_public_key: ${WORKLOAD_SSH_PUBLIC_KEY:-}
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    volumes:
+      - workload-state:/var/lib/gatekeeper
+    depends_on:
+      postgres: { condition: service_healthy }
+      ollama: { condition: service_started }
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gatekeeper
+      POSTGRES_USER: gatekeeper_owner
+      POSTGRES_PASSWORD: ${OWNER_DB_PASSWORD:?run scripts/gen-secrets.sh}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run scripts/gen-secrets.sh}
+    volumes:
+      - ./deploy/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gatekeeper_owner -d gatekeeper"]
+      interval: 5s
+      retries: 20
+
+  ollama:
+    image: ollama/ollama:0.40.23
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  caddy-data:
+  pg-data:
+  ollama-models:
+  workload-state:
