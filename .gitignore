@@ -1,0 +1,33 @@
+# build
+target/
+*.class
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# secrets and local config: never commit
+.env
+*.tfvars
+!*.tfvars.example
+*.pem
+*.key
+.oci/
+oci_api_key*
+
+# terraform
+.terraform/
+.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+.gatekeeper/
+
+# OS
+.DS_Store
+Thumbs.db
