@@ -10,8 +10,29 @@ rand() { openssl rand -hex "$1"; }
 API_KEY="gk_$(rand 32)"
 APPROVER_PW="$(rand 12)"
 API_KEY_SHA=$(printf %s "$API_KEY" | sha256sum | cut -d' ' -f1)
-# Caddy ships a bcrypt hasher, so no extra tools are needed.
-PW_HASH=$(docker run --rm caddy:2.11.9 caddy hash-password --plaintext "$APPROVER_PW")
+# bcrypt: Caddy's hasher if Docker is running, otherwise Spring Security's BCrypt from the Maven cache.
+if docker info >/dev/null 2>&1; then
+  PW_HASH=$(docker run --rm caddy:2.11.9 caddy hash-password --plaintext "$APPROVER_PW")
+else
+  ./mvnw -q -B dependency:resolve >/dev/null
+  M2="${HOME}/.m2/repository"
+  CP="$(find "$M2/org/springframework/security/spring-security-crypto" -name '*.jar' ! -name '*sources*' | sort | tail -1)"
+  TMP_JAVA="$(mktemp -d)/BcryptHash.java"
+  cat > "$TMP_JAVA" <<'JAVA'
+public class BcryptHash {
+    public static void main(String[] a) {
+        System.out.println(org.springframework.security.crypto.bcrypt.BCrypt.hashpw(a[0],
+                org.springframework.security.crypto.bcrypt.BCrypt.gensalt(12)));
+    }
+}
+JAVA
+  if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* ]]; then
+    CP="$(cygpath -w "$CP")"
+    TMP_JAVA="$(cygpath -w "$TMP_JAVA")"
+  fi
+  PW_HASH=$(java -cp "$CP" "$TMP_JAVA" "$APPROVER_PW" 2>/dev/null | tail -1)
+fi
+[[ "$PW_HASH" == \$2* ]] || { echo "could not create a bcrypt hash" >&2; exit 1; }
 
 umask 077
 sed -e "s|^APP_DB_PASSWORD=.*|APP_DB_PASSWORD=$(rand 24)|" \
