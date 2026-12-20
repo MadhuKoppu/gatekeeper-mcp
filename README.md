@@ -14,7 +14,7 @@ and no model.
 
 ![The approval page: two requests from Claude Code waiting for a human, with the model's probabilities and the exact plan diff](docs/images/approvals.png)
 
-*The approval page in mock mode. Claude Code asked to open SSH to the internet (risk 0.93) and to stop a VM
+*The approval page in mock mode, with scores from the offline stand-in scorer rather than the Ollama model. Claude Code asked to open SSH to the internet (risk 0.93) and to stop a VM
 (risk 0.55, but confidence only 0.10, so a human decides). The approver sees the structured diff of the
 exact plan that will run, not the agent's description of it.*
 
@@ -254,6 +254,43 @@ docs/                     architecture and ADRs
 
 ---
 
+## Real run on Oracle Cloud
+
+I ran the server on my laptop in `MODE=real` against my real OCI account (us-chicago-1), authenticating
+with my own API key instead of an instance principal. Risk scoring used the offline stand-in scorer
+(`RISK_PROVIDER=mock`), so the risk numbers below come from its heuristics, not from the Ollama model.
+Everything else was real: real OCI API calls, real `terraform plan` and `terraform apply`, Postgres-backed
+approvals and the audit log.
+
+| Step | Result | Time |
+|---|---|---|
+| `list_instances` | `[]` | 2,197 ms cold, 667 ms warm |
+| `free_tier_usage` | 0 of 2 OCPU, 0 of 12 GB | 647 ms |
+| `terraform_plan` (defaults) | "6 to add": VCN, internet gateway, route table, security list, subnet, 1 OCPU / 6 GB VM | 59,852 ms cold (init and provider download), 7,290 ms warm |
+| `apply_plan`, plan for 3 OCPU / 18 GB | **DENIED** by R3: "plan would use 3.0 OCPU / 18.0 GB of A1, limit is 2.0 OCPU / 12.0 GB". The model was never asked | 852 ms |
+| `apply_plan`, plan with SSH open to `0.0.0.0/0` | **PENDING_APPROVAL**, risk 0.93. I rejected it | 1,006 ms |
+| `apply_plan`, default plan | **PENDING_APPROVAL** for low confidence (risk 0.30, confidence 0.30) | 571 ms |
+| Approve the default plan at `/approvals` | `terraform apply` created the VCN, gateway, route table, security list and subnet, then OCI returned `500-InternalError, Out of host capacity` for the VM. The gate recorded **FAILED** with the real Terraform error | about 6 s |
+
+After the readings I destroyed the workload network and the bootstrap stack (both compartments, VCN and
+IAM policy). Nothing was left running and the run cost $0.
+
+What the run showed:
+
+- **Free A1 capacity is a real constraint.** The bootstrap VM failed with "Out of host capacity" in all
+  three Chicago availability domains, at 2 OCPU / 12 GB and at 1 OCPU / 6 GB. That's why
+  `availability_domain_index` exists, and why this run used my laptop instead of the VM.
+- **A failed apply is recorded, not hidden.** A partial apply leaves real resources behind. The approval
+  shows FAILED with the exact Terraform output, so the human knows what exists and what to clean up.
+- **The gate couldn't start in real mode at first.** Spring AI's Ollama client pulled the model at startup,
+  so with Ollama down the whole server refused to boot. A safety gate that can't start when its least
+  trusted part is missing is a bug. The pull strategy is now `never`, a one-off `ollama-pull` compose service
+  fetches the model, and a missing model sends requests to a human per request instead.
+- **The account limit is far above free tier.** A1 service limits were 41 OCPU / 277 GB per availability
+  domain, so OCI wouldn't stop an agent from creating paid capacity. Rule R3 does.
+
+---
+
 ## What I learned
 
 **Biggest lesson: the guarantees come from structure, not from the model.** The decision model is the
@@ -269,13 +306,15 @@ again*. Both are wrong. Approving everything trains people to click Approve with
 after a crash is a double-execution bug, because you don't know how far the first run got; the fix is to
 check the real state of the world and otherwise stop. The screenshot above shows the other surprise: a
 risk score of 0.55 sounds like a judgment, but with a confidence of 0.10 it's a coin flip, so it goes to a
-human whatever the number says.
+human whatever the number says. The real Oracle run added a third: my account's A1 limit is 41 OCPUs per
+availability domain, far above the free 2 OCPUs, so the cloud itself would happily bill me. The only thing
+between the agent and a bill is rule R3, which I wrote.
 
 **What I'd do differently: measure the model before picking thresholds.** I chose 0.40 risk and 0.70
 confidence by reasoning about failure costs, not from data. Building the system exposed an interaction:
 with a 0.70 confidence floor, a yes/no probability must be below 0.15 or above 0.85 to count, so any risk
-score between those already goes to a human for low confidence. With the current numbers, the 0.40 risk
-threshold never changes an outcome; it only changes the reason shown. Two dials looked like more control
+score between those already goes to a human for low confidence. So any risk threshold from 0.15 to 0.85
+gives exactly the same outcomes; picking 0.40 rather than 0.70 only changes the reason shown. Two dials looked like more control
 and turned out to be one. Next time I'd collect a labelled set of real Terraform
 plans first, run the 600M and 2B decision models over it, and set both dials from the
 approval-versus-override rates.

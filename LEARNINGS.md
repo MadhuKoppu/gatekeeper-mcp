@@ -129,3 +129,37 @@ YAML and the Caddyfile.
 
 **A Windows encoding trap in my own tooling.** A Python one-off that edited the README opened it with the
 default cp1252 encoding, hit an emoji, and left the file empty. Fix: always pass `encoding="utf-8"`.
+
+**The gate refused to start without its least trusted part.** In real mode, Spring AI's Ollama client
+pulled the model at startup (`pull-model-strategy: when_missing`), so with Ollama down the whole server
+failed to boot. Fix: `pull-model-strategy: never`, a one-off `ollama-pull` compose service, and the existing
+per-request fail-closed path (model error means a human approves).
+
+**"Out of host capacity" is not a bug in your Terraform.** Free A1 capacity in us-chicago-1 was gone in all
+three availability domains, at 2 OCPU / 12 GB and at 1 OCPU / 6 GB. Fix: an `availability_domain_index`
+variable so a retry can try another AD, and an honest FAILED record when an approved apply hits it halfway.
+
+## The three most surprising things
+
+1. **The two dials were really one.** With a 0.70 confidence floor (confidence = |p − 0.5| × 2), any
+   probability between 0.15 and 0.85 already goes to a human. So any risk threshold in that band gives the
+   same outcomes, and the 0.40 I agonised over only changes the reason text. The routing is decided by
+   confidence, not by the risk number. I only saw it once the router and its tests existed.
+2. **The cloud won't stop you spending.** My account's A1 limit was 41 OCPU / 277 GB per availability
+   domain, about 20 times the free allowance. On the real run, the 3 OCPU plan was denied in 852 ms by rule
+   R3, before the model was asked. That rule is the only thing between the agent and a bill.
+3. **My safe instincts were the dangerous ones.** "A human approves everything" trains rubber-stamping, and
+   "re-run it after a crash" is a double-execution bug. The correct answer after a crash is to look at the
+   real world (is the VM already stopped?) and otherwise mark the request INTERRUPTED and stop.
+
+## The top two architecture trade-offs
+
+1. **Irreversibility protection over automation.** IAM withholds every delete permission even though rule
+   R1 already blocks delete plans. Cost: the agent can never scale down, and teardown has to run from my
+   laptop with my own credentials. Accepted because an extra manual step costs minutes and a deleted boot
+   volume is gone for good.
+2. **Approve the exact plan, not the intent.** The human approves a saved Terraform plan identified by its
+   SHA-256 hash, and execution re-checks that hash. Cost: an approval is tied to one plan file, so any
+   change, even a typo fix, means a new plan and a new approval, and a slow approver can see the plan go
+   stale. Accepted because "what you approved is exactly what runs" is the property the whole gate exists
+   to give.
