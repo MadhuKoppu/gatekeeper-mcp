@@ -17,9 +17,9 @@ spring:
           request-state-secret: ${MCP_REQUEST_STATE_SECRET}
     ollama:
       init:
-        pull-model-strategy: when_missing
-        decision:
-          include: true
+        # Never contact Ollama at startup: if it is down, the app must still start and fail closed per request.
+        # docker-compose pulls the model in a one-off container (ollama-pull) instead.
+        pull-model-strategy: never
 
 logging:
   structured:

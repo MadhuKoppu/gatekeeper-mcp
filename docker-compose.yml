@@ -68,6 +68,17 @@ services:
     volumes:
       - ollama-models:/root/.ollama
 
+  # One-off: download the decision model. The app does not wait for it; until the model is there,
+  # every write simply goes to human approval (fail closed).
+  ollama-pull:
+    image: ollama/ollama:0.40.23
+    environment:
+      OLLAMA_HOST: ollama:11434
+    entrypoint: ["ollama", "pull", "${DECISION_MODEL:-d1-omni:600m}"]
+    restart: "no"
+    depends_on:
+      ollama: { condition: service_started }
+
 volumes:
   caddy-data:
   pg-data:
