@@ -41,3 +41,9 @@ variable "memory_in_gbs" {
   type    = number
   default = 12
 }
+
+variable "availability_domain_index" {
+  type        = number
+  default     = 0
+  description = "Which AD to use (0, 1, 2). Free A1 capacity varies by AD; try another on 'Out of host capacity'."
+}

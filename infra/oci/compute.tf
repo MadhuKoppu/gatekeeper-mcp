@@ -1,6 +1,6 @@
 resource "oci_core_instance" "gatekeeper" {
   compartment_id      = oci_identity_compartment.host.id
-  availability_domain = data.oci_identity_availability_domains.ads.availability_domains[0].name
+  availability_domain = data.oci_identity_availability_domains.ads.availability_domains[var.availability_domain_index].name
   display_name        = "gatekeeper"
   shape               = "VM.Standard.A1.Flex"
 
